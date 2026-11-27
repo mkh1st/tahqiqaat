@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+/* Design tokens: cream reading canvas + deep emerald (body text contrast >= 7:1). */
+:root {
+  --canvas: #faf9f6;
+  --surface: #ffffff;
+  --ink: #1d2620;
+  --ink-soft: #4a554d;
+  --line: #e4e0d4;
+  --gold: #b08d3c;
+  --emerald: #0b5d3f;
+  --emerald-strong: #07442d;
+  --emerald-soft: #e3f0ea;
+  --danger: #9b1c1c;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-line: var(--line);
+  --color-gold: var(--gold);
+  --color-emerald: var(--emerald);
+  --color-emerald-strong: var(--emerald-strong);
+  --color-emerald-soft: var(--emerald-soft);
+  --color-danger: var(--danger);
+  /* Bangla UI font first; Amiri is listed so Arabic codepoints resolve to Naskh (unicode-range). */
+  --font-sans: var(--font-bn), var(--font-ar), system-ui, sans-serif;
+  --font-arabic: var(--font-ar), serif;
+}
+
+html {
+  background: var(--canvas);
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1.9;
+}
+
+@media (min-width: 1024px) {
+  body {
+    font-size: 19px;
+  }
+}
+
+/* Arabic-majority blocks (see isArabicBlock in src/lib/bidi.ts). */
+.ar {
+  font-family: var(--font-arabic);
+  font-size: 1.35em;
+  line-height: 2.1;
+}
+
+/* Arabic run inside a Bangla/English sentence: Amiri renders small beside Bangla, so enlarge it. */
+.ar-inline {
+  font-family: var(--font-arabic);
+  font-size: 1.3em;
+  line-height: 1;
+  unicode-bidi: isolate;
+}
+
+:focus-visible {
+  outline: 3px solid var(--emerald);
+  outline-offset: 2px;
+}
+
+@media print {
+  @page { size: A4; margin: 18mm; }
+  html, body { background: white; color: black; }
+  .final-text h2 { break-after: avoid; }
+  .final-text p { break-inside: avoid; }
+}

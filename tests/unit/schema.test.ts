@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { expect, test } from "vitest";
+import { withTestDb } from "../helpers/testdb";
+
+test("initial migration preserves the schema constraints", () => withTestDb(async ({ $client: db }) => {
+  const ok = (sql: string) => db.execute(sql);
+  const bad = async (label: string, sql: string) => {
+    await expect(db.execute(sql), label).rejects.toThrow(/constraint/i);
+  };
+  await ok("insert into users(id,name,phone,pin_hash,role) values('u1','A','+8801711111111','h','super_admin'),('u2','B','+8801722222222','h','iftah_approver')");
+  await bad("head of board not iftah", `insert into users(id,name,phone,pin_hash,role,is_board_head) values('u3','C','+8801733333333','h','board_member',1)`);
+  await bad("bad phone", `insert into users(id,name,phone,pin_hash) values('u4','D','01711','h')`);
+  await bad("phone with letters", `insert into users(id,name,phone,pin_hash) values('u6','F','+88017abc1111','h')`);
+  await bad("phone leading zero after +", `insert into users(id,name,phone,pin_hash) values('u7','G','+08801711111','h')`);
+  await bad("phone with space", `insert into users(id,name,phone,pin_hash) values('u8','H','+880 1711111111','h')`);
+  await bad("dup phone", `insert into users(id,name,phone,pin_hash) values('u5','E','+8801711111111','h')`);
+  await ok(`insert into topics(id,department,title,question,created_by) values('t1','fiqh','T','Q','u1')`);
+  await bad("bad dept", `insert into topics(id,department,title,question,created_by) values('t2','x','T','Q','u1')`);
+  await ok(`insert into posts(id,kind,topic_id,author_id) values('p1','paper','t1','u1')`);
+  await bad("remark w/o parent", `insert into posts(id,kind,topic_id,author_id) values('p2','remark','t1','u1')`);
+  await bad("paper with parent", `insert into posts(id,kind,topic_id,parent_post_id,author_id) values('p3','paper','t1','p1','u1')`);
+  await ok(`insert into posts(id,kind,topic_id,parent_post_id,author_id) values('r1','remark','t1','p1','u2')`);
+  await ok(`insert into post_revisions(id,post_id,rev_no,body,created_by) values('v1','p1',1,'body','u1')`);
+  await bad("dup rev_no", `insert into post_revisions(id,post_id,rev_no,body,created_by) values('v2','p1',1,'b','u1')`);
+  await bad("empty body", `insert into post_revisions(id,post_id,rev_no,body,created_by) values('v3','p1',2,'  ','u1')`);
+  await ok(`update posts set current_revision_id='v1' where id='p1'`);
+  await bad("fk revision", `update posts set current_revision_id='nope' where id='p1'`);
+  await bad("oversize attachment", `insert into attachments(id,revision_id,uploaded_by,r2_key,mime,bytes) values('a1','v1','u1','k','image/webp',153601)`);
+  await bad("bad mime", `insert into attachments(id,revision_id,uploaded_by,r2_key,mime,bytes) values('a2','v1','u1','k','image/png',10)`);
+  await ok(`insert into attachments(id,revision_id,uploaded_by,r2_key,mime,bytes) values('a3','v1','u1','k','image/webp',153600)`);
+  await bad("decline w/o reason", `insert into approval_events(id,revision_id,post_id,decision,decided_by) values('e1','v1','p1','declined','u2')`);
+  await ok(`insert into approval_events(id,revision_id,post_id,decision,decided_by) values('e2','v1','p1','approved','u2')`);
+  const doc = (id: string, v: number, st: string, pub = "null") => `insert into final_documents(id,topic_id,version,status,title,question,evidences,consensus,ruling,source_revision_ids,source_hash,content_hash,generated_by,published_by,published_at) values('${id}','t1',${v},'${st}','T','Q','E','C','R','["v1"]','s','c','u1',${pub === "null" ? "null,null" : "'u1',1"})`;
+  await bad("published w/o publisher", doc("d0", 1, "published"));
+  await ok(doc("d1", 1, "published", "y"));
+  await bad("second published", doc("d2", 2, "published", "y"));
+  await ok(doc("d3", 2, "draft"));
+  await bad("object w/o note", `insert into final_doc_signoffs(id,final_document_id,user_id,content_hash,decision) values('s1','d3','u2','c','object')`);
+  await ok(`insert into final_doc_signoffs(id,final_document_id,user_id,content_hash,decision,note) values('s2','d3','u2','c','object','fix ruling')`);
+  await ok(`insert into final_doc_signoffs(id,final_document_id,user_id,content_hash,decision) values('s3','d3','u2','c2','approve')`);
+  const eff=await db.execute("select decision from final_doc_signoffs where final_document_id='d3' and user_id='u2' order by created_at desc, rowid desc limit 1");
+  assert.equal(eff.rows[0].decision,"approve");
+  await ok(`insert into posts(id,kind,topic_id,parent_post_id,author_id) values('r2','remark','t1','r1','u1')`);
+  await ok(`insert into ai_generations(id,topic_id,requested_by) values('g1','t1','u1')`);
+  await bad("second running gen", `insert into ai_generations(id,topic_id,requested_by) values('g2','t1','u1')`);
+  const r = await db.execute("select created_at from users limit 1"); assert(Number(r.rows[0].created_at) > 1.7e12, "ms default");
+}));
